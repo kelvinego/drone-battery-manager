@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>亞拓無人機電池管理系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+        }
+        /* Card background colors for status */
+        .status-available { background-color: #dcfce7; /* green-100 */ }
+        .status-used { background-color: #f3f4f6; /* gray-100 */ }
+        .status-charging { background-color: #dbeafe; /* blue-100 */ }
+        .status-storing { background-color: #ffedd5; /* orange-100 */ }
+        .modal {
+            transition: opacity 0.3s ease;
+        }
+        .modal-content {
+            transition: transform 0.3s ease;
+        }
+        #instructions-content ol {
+            list-style-type: decimal;
+            padding-left: 1.5rem;
+        }
+        #instructions-content li {
+            margin-bottom: 0.5rem;
+        }
+         #instructions-content .custom-list {
+            list-style-type: none;
+            padding-left: 0;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="app" class="container mx-auto p-4 md:p-8 max-w-5xl">
+        <header class="text-center mb-8">
+            <h1 id="main-title" class="text-3xl md:text-4xl font-bold text-gray-900">亞拓無人機電池管理系統</h1>
+        </header>
+
+        <!-- Operator Input -->
+        <div class="mb-6 bg-white p-4 rounded-lg shadow-md">
+            <label for="operatorName" class="block text-lg font-medium text-gray-700 mb-2">操作人員姓名</label>
+            <input type="text" id="operatorName" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" placeholder="請輸入您的姓名">
+        </div>
+
+        <!-- Battery Grid -->
+        <div id="battery-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <!-- Battery cards will be inserted here by JavaScript -->
+        </div>
+        
+        <!-- Function Area -->
+        <div id="function-area" class="mt-12 p-6 bg-white rounded-lg shadow-md">
+            <h2 class="text-2xl font-bold text-center mb-6">功能區</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <button id="export-csv-btn" class="w-full bg-gray-600 hover:bg-gray-700 text-white font-bold py-3 px-6 rounded-lg transition-colors">匯出完整歷史紀錄 (CSV)</button>
+                <button id="show-charger-instructions-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-lg transition-colors">充電器(大)使用說明</button>
+            </div>
+        </div>
+
+        <!-- Test Battery Area -->
+        <div id="test-battery-area" class="mt-8">
+            <!-- Test battery card will be inserted here -->
+        </div>
+
+        <footer class="text-center mt-12 text-gray-500">
+            <p>系統 ID: <span id="app-id-display" class="font-mono bg-gray-200 px-2 py-1 rounded"></span></p>
+            <p class="mt-2">與您的團隊分享此頁面即可共同管理。</p>
+        </footer>
+    </div>
+    
+    <!-- Message Modal -->
+    <div id="message-modal" class="modal fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center p-4 z-50 hidden">
+        <div class="modal-content bg-white rounded-lg shadow-xl p-6 w-full max-w-sm text-center scale-95">
+            <p id="modal-message" class="text-lg mb-4"></p>
+            <button onclick="closeModal('message-modal')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-6 rounded-lg">確認</button>
+        </div>
+    </div>
+    
+    <!-- History Modal -->
+    <div id="history-modal" class="modal fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-40 hidden">
+        <div class="modal-content bg-white rounded-lg shadow-xl w-full max-w-2xl h-full max-h-[80vh] flex flex-col scale-95">
+            <div class="p-4 border-b flex justify-between items-center">
+                <h2 class="text-2xl font-bold" id="history-modal-title">電池歷史紀錄</h2>
+                <button onclick="closeModal('history-modal')" class="text-gray-500 hover:text-gray-800 text-3xl">&times;</button>
+            </div>
+            <div class="p-4"><button id="delete-selected-logs-btn" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg transition-colors mb-4">刪除選取項目 (復原操作)</button></div>
+            <div id="history-log-content" class="p-4 overflow-y-auto flex-grow"></div>
+        </div>
+    </div>
+
+    <!-- Charger Instructions Modal -->
+    <div id="charger-instructions-modal" class="modal fixed inset-0 bg-gray-900 bg-opacity-75 flex items-center justify-center p-4 z-40 hidden">
+        <div class="modal-content bg-white rounded-lg shadow-xl w-full max-w-3xl h-full max-h-[90vh] flex flex-col scale-95">
+            <div class="p-4 border-b flex justify-between items-center sticky top-0 bg-white">
+                <h2 class="text-2xl font-bold">亞拓 / 充電器(大)使用說明</h2>
+                <button onclick="closeModal('charger-instructions-modal')" class="text-gray-500 hover:text-gray-800 text-3xl">&times;</button>
+            </div>
+            <div id="instructions-content" class="p-6 text-left overflow-y-auto">
+                <h3 class="text-xl font-bold mb-2">器材：</h3>
+                <ol>
+                    <li>黑色電源線</li>
+                    <li>充電器</li>
+                    <li>闆規充電線(兩黃)</li>
+                    <li>六月航空分壓線</li>
+                    <li>分壓線</li>
+                    <li>原廠充電 線(兩黃，植保機電池用，不使用)</li>
+                </ol>
+                
+                <div class="bg-red-100 border-l-4 border-red-500 text-red-700 p-4 my-4 rounded-r-lg">
+                    <h3 class="text-xl font-bold mb-2">操作注意：</h3>
+                    <ul class="custom-list">
+                        <li class="font-semibold">＊端口垂直角度插拔，勿斜插。</li>
+                        <li class="font-semibold">＊抓端口，勿拉線。</li>
+                        <li class="font-semibold">＊飛行前再進行充電。</li>
+                    </ul>
+                </div>
+
+                <h3 class="text-xl font-bold mt-4 mb-2">操作步驟：</h3>
+                <ol>
+                    <li>[黑色電源線]接上[充電器](不開電源即有慢速風扇)。</li>
+                    <li>[充電器]打開開關(風扇開啟，螢幕開啟)。</li>
+                    <li>觀察充電器螢幕，充電器 Current鍵 [ 10A ] (電壓不穩場域可用5A)。</li>
+                    <li>觀察充電器螢幕，充電器 Mode 鍵 [ Charge ] (充電) or [ Storage ] (儲存/活化)。</li>
+                    <li>[闆規充電線] 連結 [充電器]。</li>
+                    <li>[六月航空分壓線](小白) 連結 [充電器]。</li>
+                    <li>[分壓線] (黑)連結 電池。</li>
+                    <li>[六月航空分壓線] (大黑) 連結 電池 [分壓線] (白)。</li>
+                    <li>充電器螢幕， 六片電池是否皆有數值。
+                        <br><strong class="ml-4">*最高數值 減 最低數值 大於0.05(不平衡)，需要進行[Storage] (儲存/活化)。</strong>
+                    </li>
+                    <li>[闆規充電線]連結 電池。</li>
+                    <li>再次確認六片電池皆有數值。</li>
+                    <li>[充電器]Start鍵。</li>
+                </ol>
+                <h3 class="text-xl font-bold mt-4 mb-2">目標電壓：</h3>
+                <p><strong>[充電]</strong>目標電壓：各CELL：4.20v (4.2v*6=25.2v)</p>
+                <p><strong>[儲存]</strong>目標電壓：各CELL：3.8v (3.8v*6=22.8v)</p>
+
+                <h3 class="text-xl font-bold mt-4 mb-2">下一顆電池繼續充電：</h3>
+                <ol start="13">
+                    <li>[充電器]Stop鍵。</li>
+                    <li>電池 分離 [闆規充電線]。</li>
+                    <li>分離 [六月航空分壓線] (大黑) & 電池 [分壓線] (白)。</li>
+                    <li>下一顆電池進行 步驟7。</li>
+                </ol>
+                <p class="mt-6 font-semibold text-red-600">*電池每20次循環，執行一次超低電壓使用，再進行充電。</p>
+            </div>
+        </div>
+    </div>
+
+
+    <script type="module">
+        // Import Firebase modules
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot, collection, getDocs, writeBatch, addDoc, query, where, orderBy, limit, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Firebase Configuration ---
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'drone-battery-manager-default';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : { apiKey: "DEMO", authDomain: "DEMO", projectId: "DEMO" };
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        const BATTERY_COUNT = 7; // 6 official + 1 test
+        const TEST_BATTERY_ID = 7;
+
+        // --- Firebase Initialization ---
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // --- Global State ---
+        let userId = null;
+        let currentHistoryBatteryId = null;
+        let unsubscribe; // To hold the onSnapshot listener
+        let isAppReady = false; // Flag to prevent re-initialization
+
+        // --- UI Elements ---
+        const batteryGrid = document.getElementById('battery-grid');
+        const testBatteryArea = document.getElementById('test-battery-area');
+        const operatorNameInput = document.getElementById('operatorName');
+        const appIdDisplay = document.getElementById('app-id-display');
+        const exportBtn = document.getElementById('export-csv-btn');
+        const instructionsBtn = document.getElementById('show-charger-instructions-btn');
+        appIdDisplay.textContent = appId;
+
+        // --- Modal Functions ---
+        function showModal(modalId, message = '') {
+            const modal = document.getElementById(modalId);
+            const modalContent = modal.querySelector('.modal-content');
+            if (modalId === 'message-modal') {
+                document.getElementById('modal-message').textContent = message;
+            }
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+            }, 10);
+        }
+
+        function closeModal(modalId) {
+            const modal = document.getElementById(modalId);
+            const modalContent = modal.querySelector('.modal-content');
+            modal.classList.add('opacity-0');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        }
+        window.closeModal = closeModal;
+
+        // --- Data Initialization ---
+        async function initializeSystem() {
+            const batteryCollectionRef = collection(db, `/artifacts/${appId}/public/data/batteries`);
+            try {
+                const snapshot = await getDocs(batteryCollectionRef);
+                if (snapshot.empty) {
+                    console.log(`Initializing data...`);
+                    const batch = writeBatch(db);
+                    for (let i = 1; i <= BATTERY_COUNT; i++) {
+                        const batteryDocRef = doc(batteryCollectionRef, i.toString());
+                        const initialData = {
+                            id: i,
+                            status: 'storing',
+                            lastUsedBy: 'N/A',
+                            lastUsedDate: 'N/A',
+                            chargingCompletedBy: 'N/A',
+                            chargingCompletedDate: 'N/A',
+                            useCount: 0,
+                        };
+                        batch.set(batteryDocRef, initialData);
+
+                        const logCollectionRef = collection(db, `/artifacts/${appId}/public/data/battery_logs`);
+                        const initialLogData = {
+                            batteryId: i,
+                            action: 'initialize',
+                            operator: 'System',
+                            timestamp: serverTimestamp(),
+                            previousStatus: 'N/A',
+                            newStatus: 'storing'
+                        };
+                        const logDocRef = doc(logCollectionRef);
+                        batch.set(logDocRef, initialLogData);
+                    }
+                    await batch.commit();
+                }
+            } catch (error) {
+                console.error("Error during system initialization:", error);
+                showModal('message-modal', '系統初始化失敗，可能是權限問題。');
+            }
+        }
+
+        // --- Main Application Logic ---
+        function renderBatteries(batteries) {
+            batteryGrid.innerHTML = '';
+            testBatteryArea.innerHTML = '';
+            const sortedBatteries = batteries.sort((a, b) => a.id - b.id);
+
+            sortedBatteries.forEach(battery => {
+                const card = document.createElement('div');
+                card.className = `battery-card rounded-lg shadow-md p-5 flex flex-col justify-between transition-all duration-300 ${getStatusClass(battery.status)}`;
+                
+                const statusInfo = getStatusInfo(battery.status);
+                const batteryIdText = battery.id === TEST_BATTERY_ID ? '測試用' : battery.id;
+
+                card.innerHTML = `
+                    <div>
+                        <div class="flex justify-between items-start mb-3">
+                            <span class="text-3xl font-bold text-gray-800">電池 #${batteryIdText}</span>
+                            <span class="px-3 py-1 text-sm font-semibold rounded-full ${statusInfo.bgColor} ${statusInfo.textColor}">${statusInfo.text}</span>
+                        </div>
+                        <div class="text-sm text-gray-600 space-y-2 mt-4">
+                            <p><strong>上次使用:</strong> ${battery.lastUsedBy} 於 ${battery.lastUsedDate}</p>
+                            <p><strong>完成充電:</strong> ${battery.chargingCompletedBy} 於 ${battery.chargingCompletedDate}</p>
+                            <p class="mt-1"><strong>使用次數:</strong> ${battery.useCount}</p>
+                        </div>
+                    </div>
+                    <div class="mt-5 space-y-2">
+                        <div>${getActionForStatus(battery)}</div>
+                        <button data-id="${battery.id}" class="view-history-btn w-full bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg transition-colors">查看歷史</button>
+                    </div>
+                `;
+                
+                if (battery.id === TEST_BATTERY_ID) {
+                    // Center the test battery card
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'flex justify-center';
+                    card.classList.add('w-full', 'sm:w-1/2', 'lg:w-1/3');
+                    wrapper.appendChild(card);
+                    testBatteryArea.appendChild(wrapper);
+                } else {
+                    batteryGrid.appendChild(card);
+                }
+            });
+
+            document.querySelectorAll('.action-btn').forEach(btn => btn.addEventListener('click', handleAction));
+            document.querySelectorAll('.view-history-btn').forEach(btn => btn.addEventListener('click', showHistoryModal));
+        }
+        
+        function getStatusClass(status) {
+            const classes = { available: 'status-available', used: 'status-used', storing: 'status-storing', charging: 'status-charging' };
+            return classes[status] || 'bg-gray-100';
+        }
+
+        function getStatusInfo(status) {
+            const info = {
+                available: { text: '可使用', bgColor: 'bg-green-200', textColor: 'text-green-800' },
+                used: { text: '使用完畢', bgColor: 'bg-gray-200', textColor: 'text-gray-800' },
+                storing: { text: '儲存中', bgColor: 'bg-amber-200', textColor: 'text-amber-800' },
+                charging: { text: '充電中', bgColor: 'bg-blue-200', textColor: 'text-blue-800' }
+            };
+            return info[status] || { text: '未知', bgColor: 'bg-yellow-200', textColor: 'text-yellow-800' };
+        }
+        
+        function getActionForStatus(battery) {
+            switch(battery.status) {
+                case 'available': return `<button data-action="use" data-id="${battery.id}" class="action-btn w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-4 rounded-lg transition-colors">使用</button>`;
+                case 'used': return `<div class="flex gap-3"><button data-action="store" data-id="${battery.id}" class="action-btn flex-1 bg-amber-500 hover:bg-amber-600 text-white font-bold py-2 px-4 rounded-lg transition-colors">進入儲存</button><button data-action="charge" data-id="${battery.id}" class="action-btn flex-1 bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg transition-colors">充電</button></div>`;
+                case 'storing': return `<button data-action="charge" data-id="${battery.id}" class="action-btn w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-4 rounded-lg transition-colors">充電</button>`;
+                case 'charging': return `<button data-action="complete_charge" data-id="${battery.id}" class="action-btn w-full bg-green-500 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg transition-colors">完成充電</button>`;
+                default: return '';
+            }
+        }
+        
+        async function handleAction(event) {
+            const operator = operatorNameInput.value.trim();
+            if (!operator) {
+                showModal('message-modal', '請先輸入操作人員姓名！');
+                return;
+            }
+
+            const { action, id } = event.target.dataset;
+            const batteryDocRef = doc(db, `/artifacts/${appId}/public/data/batteries`, id);
+            const today = new Date().toLocaleDateString('sv');
+
+            try {
+                const batteryDoc = await getDoc(batteryDocRef);
+                const batteryData = batteryDoc.data();
+                const previousStatus = batteryData.status;
+                let newStatus = '';
+                let updateData = {};
+
+                switch(action) {
+                    case 'use': newStatus = 'used'; updateData = { status: newStatus, lastUsedBy: operator, lastUsedDate: today, useCount: (batteryData.useCount || 0) + 1 }; break;
+                    case 'store': newStatus = 'storing'; updateData = { status: newStatus }; break;
+                    case 'charge': newStatus = 'charging'; updateData = { status: newStatus }; break;
+                    case 'complete_charge': newStatus = 'available'; updateData = { status: newStatus, chargingCompletedBy: operator, chargingCompletedDate: today }; break;
+                }
+
+                const logCollectionRef = collection(db, `/artifacts/${appId}/public/data/battery_logs`);
+                await addDoc(logCollectionRef, {
+                    batteryId: parseInt(id),
+                    action: action,
+                    operator: operator,
+                    timestamp: serverTimestamp(),
+                    previousStatus: previousStatus,
+                    newStatus: newStatus
+                });
+
+                await setDoc(batteryDocRef, updateData, { merge: true });
+
+            } catch (error) {
+                console.error(`Error performing action '${action}':`, error);
+                showModal('message-modal', '更新狀態失敗，請稍後再試。');
+            }
+        }
+        
+        async function showHistoryModal(event) {
+            currentHistoryBatteryId = parseInt(event.target.dataset.id);
+            const batteryIdText = currentHistoryBatteryId === TEST_BATTERY_ID ? '測試用' : currentHistoryBatteryId;
+            document.getElementById('history-modal-title').textContent = `電池 #${batteryIdText} 歷史紀錄`;
+            const logContent = document.getElementById('history-log-content');
+            logContent.innerHTML = '<p>讀取中...</p>';
+            showModal('history-modal');
+
+            const logCollectionRef = collection(db, `/artifacts/${appId}/public/data/battery_logs`);
+            const q = query(logCollectionRef, where("batteryId", "==", currentHistoryBatteryId));
+            
+            const snapshot = await getDocs(q);
+            if (snapshot.empty) {
+                logContent.innerHTML = '<p>尚無歷史紀錄。</p>';
+                return;
+            }
+            
+            const logs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            logs.sort((a, b) => (b.timestamp?.toMillis() || 0) - (a.timestamp?.toMillis() || 0));
+
+            logContent.innerHTML = logs.map(log => {
+                const date = log.timestamp ? log.timestamp.toDate().toLocaleString('zh-TW') : 'N/A';
+                return `
+                    <div class="border-b p-3 flex items-center gap-4">
+                        <input type="checkbox" class="log-checkbox h-5 w-5" value="${log.id}">
+                        <div>
+                            <p class="font-bold">${date}</p>
+                            <p>操作: <span class="font-semibold">${log.action}</span> by <span class="font-semibold">${log.operator}</span></p>
+                            <p>狀態從 <span class="text-gray-500">${log.previousStatus}</span> 變為 <span class="text-green-600 font-semibold">${log.newStatus}</span></p>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function handleDeleteSelectedLogs() {
+            if (!currentHistoryBatteryId) return;
+
+            const operator = operatorNameInput.value.trim();
+            if (!operator) {
+                showModal('message-modal', '請先輸入操作人員姓名以進行復原操作！');
+                return;
+            }
+
+            const checkedBoxes = document.querySelectorAll('#history-log-content .log-checkbox:checked');
+            if (checkedBoxes.length === 0) {
+                showModal('message-modal', '請先勾選要刪除的紀錄。');
+                return;
+            }
+
+            const selectedLogIds = Array.from(checkedBoxes).map(cb => cb.value);
+
+            const logCollectionRef = collection(db, `/artifacts/${appId}/public/data/battery_logs`);
+            const q = query(logCollectionRef, where("batteryId", "==", currentHistoryBatteryId));
+            const snapshot = await getDocs(q);
+            
+            const allLogs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            allLogs.sort((a, b) => (b.timestamp?.toMillis() || 0) - (a.timestamp?.toMillis() || 0));
+
+            for (let i = 0; i < selectedLogIds.length; i++) {
+                if (allLogs[i].id !== selectedLogIds[i]) {
+                    showModal('message-modal', '錯誤：您只能從最新一筆紀錄開始，連續選取要刪除的項目。');
+                    return;
+                }
+            }
+
+            const logsToDelete = allLogs.slice(0, selectedLogIds.length);
+            const logToRevertTo = allLogs[selectedLogIds.length];
+
+            if (!logToRevertTo) {
+                showModal('message-modal', '無法復原，沒有更早的紀錄可供回復。');
+                return;
+            }
+
+            const batteryDocRef = doc(db, `/artifacts/${appId}/public/data/batteries`, currentHistoryBatteryId.toString());
+            const batteryDoc = await getDoc(batteryDocRef);
+            const batteryData = batteryDoc.data();
+
+            let updateData = { status: logToRevertTo.newStatus };
+            
+            const useActionsDeleted = logsToDelete.filter(log => log.action === 'use').length;
+            if (useActionsDeleted > 0) {
+                updateData.useCount = (batteryData.useCount || useActionsDeleted) - useActionsDeleted;
+            }
+
+            try {
+                const batch = writeBatch(db);
+                for (const logId of selectedLogIds) {
+                    const logDocRef = doc(db, `/artifacts/${appId}/public/data/battery_logs`, logId);
+                    batch.delete(logDocRef);
+                }
+                batch.update(batteryDocRef, updateData);
+                await batch.commit();
+
+                closeModal('history-modal');
+                showModal('message-modal', `成功刪除 ${selectedLogIds.length} 筆紀錄，狀態已復原。`);
+
+            } catch (error) {
+                console.error("Error deleting selected logs:", error);
+                showModal('message-modal', '復原失敗，請稍後再試。');
+            }
+        }
+
+        async function exportToCSV() {
+            const logCollectionRef = collection(db, `/artifacts/${appId}/public/data/battery_logs`);
+            const snapshot = await getDocs(logCollectionRef);
+            if (snapshot.empty) {
+                showModal('message-modal', '沒有歷史紀錄可以匯出。');
+                return;
+            }
+
+            const logs = snapshot.docs.map(doc => doc.data());
+            logs.sort((a, b) => (b.timestamp?.toMillis() || 0) - (a.timestamp?.toMillis() || 0));
+
+            const headers = ["時間", "電池編號", "操作", "操作人員", "變更前狀態", "變更後狀態"];
+            let csvContent = '\uFEFF';
+            csvContent += headers.join(",") + "\n";
+
+            logs.forEach(log => {
+                const batteryIdText = log.batteryId === TEST_BATTERY_ID ? '測試用' : log.batteryId;
+                const rowData = [
+                    log.timestamp ? `"${log.timestamp.toDate().toLocaleString('zh-TW')}"` : "N/A",
+                    batteryIdText,
+                    log.action,
+                    `"${log.operator}"`,
+                    log.previousStatus,
+                    log.newStatus
+                ];
+                csvContent += rowData.join(",") + "\n";
+            });
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            const url = URL.createObjectURL(blob);
+            const today = new Date().toISOString().slice(0, 10);
+            link.setAttribute("download", `drone-battery-log-${today}.csv`);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function subscribeToDataChanges() {
+             if (unsubscribe) {
+                unsubscribe(); // Detach the old listener
+            }
+            const batteryCollectionRef = collection(db, `/artifacts/${appId}/public/data/batteries`);
+            unsubscribe = onSnapshot(batteryCollectionRef, (snapshot) => {
+                const batteries = snapshot.docs.map(d => d.data());
+                renderBatteries(batteries);
+            }, (error) => {
+                console.error("Firestore listener error:", error);
+                showModal('message-modal', '資料讀取失敗：權限不足或網路錯誤。');
+            });
+        }
+        
+        // --- App Start ---
+        function setupEventListeners() {
+            exportBtn.addEventListener('click', exportToCSV);
+            instructionsBtn.addEventListener('click', () => showModal('charger-instructions-modal'));
+            document.getElementById('delete-selected-logs-btn').addEventListener('click', handleDeleteSelectedLogs);
+        }
+
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                if (isAppReady) return; // Already initialized, do nothing.
+                isAppReady = true;
+                userId = user.uid;
+                console.log("User authenticated, starting app logic.");
+                
+                await initializeSystem();
+                subscribeToDataChanges();
+            }
+        });
+
+        async function main() {
+            setupEventListeners();
+            try {
+                if (!auth.currentUser) {
+                     if (initialAuthToken) {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                } else {
+                    // User is already signed in, maybe from a previous session
+                    if (!isAppReady) {
+                        isAppReady = true;
+                        userId = auth.currentUser.uid;
+                        console.log("User already authenticated, starting app logic.");
+                        await initializeSystem();
+                        subscribeToDataChanges();
+                    }
+                }
+            } catch (error) {
+                console.error("Authentication failed:", error);
+                showModal('message-modal', "無法連接到伺服器，請檢查您的網路連線或稍後再試。");
+            }
+        }
+
+        main();
+    </script>
+</body>
+</html>
